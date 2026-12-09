@@ -8,6 +8,7 @@ using ImmichMCP.Client;
 using ImmichMCP.Configuration;
 using ImmichMCP.Services;
 using ImmichMCP.Tools.Gateway;
+using ImmichMCP.Utils;
 using Polly;
 using Polly.Extensions.Http;
 
@@ -204,6 +205,14 @@ void ConfigureServices(IServiceCollection services, IConfiguration configuration
         options.MaxInlineDownloadBytes = Environment.GetEnvironmentVariable("MAX_INLINE_DOWNLOAD_BYTES") is string maxInlineStr && long.TryParse(maxInlineStr, out var maxInline)
             ? maxInline
             : configuration.GetValue<long?>("Immich:MaxInlineDownloadBytes") ?? 25 * 1024 * 1024;
+
+        options.LocalPathMap = LocalPaths.ParsePathMap(
+            Environment.GetEnvironmentVariable("LOCAL_PATH_MAP")
+            ?? configuration.GetValue<string>("Immich:LocalPathMap"));
+
+        options.DownloadDirs = LocalPaths.ParseDirList(
+            Environment.GetEnvironmentVariable("DOWNLOAD_DIRS")
+            ?? configuration.GetValue<string>("Immich:DownloadDirs"));
     });
 
     // Configure retry policy for transient errors

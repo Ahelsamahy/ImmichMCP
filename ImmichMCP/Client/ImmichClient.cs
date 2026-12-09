@@ -46,6 +46,10 @@ public class ImmichClient
 
     public string DownloadMode => _options.DownloadMode;
 
+    public IReadOnlyList<KeyValuePair<string, string>> LocalPathMap => _options.LocalPathMap;
+
+    public IReadOnlyList<string> DownloadDirs => _options.DownloadDirs;
+
     #region Health & Status
 
     /// <summary>
@@ -345,6 +349,54 @@ public class ImmichClient
     public async Task<(byte[] Bytes, string MimeType)> DownloadAssetOriginalAsync(string id, CancellationToken cancellationToken = default)
         => await DownloadBytesAsync($"api/assets/{id}/original", cancellationToken).ConfigureAwait(false);
 
+    /// <summary>
+    /// Downloads the preview-size (~1440 px JPEG) or thumbnail-size (~250 px WebP) image for an asset.
+    /// </summary>
+    public async Task<(byte[] Bytes, string MimeType)> DownloadAssetThumbnailAsync(string id, string size, CancellationToken cancellationToken = default)
+        => await DownloadBytesAsync($"api/assets/{id}/thumbnail?size={Uri.EscapeDataString(size)}", cancellationToken).ConfigureAwait(false);
+
+    /// <summary>
+    /// Streams the original file of an asset to <paramref name="destinationPath"/> without
+    /// buffering it in memory. Writes to "&lt;path&gt;.part" first and moves it into place when complete.
+    /// Returns the number of bytes written and the content type.
+    /// </summary>
+    public async Task<(long Bytes, string MimeType)> DownloadAssetOriginalToFileAsync(
+        string id,
+        string destinationPath,
+        bool overwrite,
+        CancellationToken cancellationToken = default)
+    {
+        var url = $"api/assets/{id}/original";
+        using var response = await _httpClient.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+
+        if (!response.IsSuccessStatusCode)
+        {
+            throw await ImmichApiException.FromResponseAsync(response, "GET", url, cancellationToken).ConfigureAwait(false);
+        }
+
+        var mimeType = response.Content.Headers.ContentType?.MediaType ?? "application/octet-stream";
+        var partPath = destinationPath + ".part";
+        long written;
+        try
+        {
+            await using (var source = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false))
+            await using (var target = new FileStream(partPath, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20, useAsync: true))
+            {
+                await source.CopyToAsync(target, 1 << 20, cancellationToken).ConfigureAwait(false);
+                written = target.Length;
+            }
+
+            File.Move(partPath, destinationPath, overwrite);
+        }
+        catch
+        {
+            try { File.Delete(partPath); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            throw;
+        }
+
+        return (written, mimeType);
+    }
+
     #endregion
 
     #region Search
@@ -523,6 +575,15 @@ public class ImmichClient
     }
 
     /// <summary>
+    /// Searches people by name (Immich's /api/search/person, prefix/substring match).
+    /// </summary>
+    public async Task<List<Person>> SearchPeopleByNameAsync(string name, bool withHidden = false, CancellationToken cancellationToken = default)
+    {
+        var url = $"api/search/person?name={Uri.EscapeDataString(name)}&withHidden={withHidden.ToString().ToLowerInvariant()}";
+        return await GetAsync<List<Person>>(url, cancellationToken).ConfigureAwait(false) ?? [];
+    }
+
+    /// <summary>
     /// Gets a person by ID.
     /// </summary>
     public async Task<Person?> GetPersonAsync(string id, CancellationToken cancellationToken = default)
@@ -603,7 +664,8 @@ public class ImmichClient
                 PersonIds = [personId],
                 Page = page,
                 Size = size,
-                WithExif = true
+                WithExif = true,
+                WithPeople = true
             },
             cancellationToken).ConfigureAwait(false);
     }

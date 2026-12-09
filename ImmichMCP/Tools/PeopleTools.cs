@@ -16,15 +16,25 @@ namespace ImmichMCP.Tools;
 public static class PeopleTools
 {
     [McpServerTool(Name = "immich_people_list")]
-    [Description("List all recognized people in the library.")]
+    [Description("List recognized people in the library, or find people by name.")]
     public static async Task<string> List(
         ImmichClient client,
         [Description("Include hidden people")] bool withHidden = false,
         [Description("Page number (default: 1)")] int page = 1,
-        [Description("Page size (default: 25, max: 100)")] int size = 25)
+        [Description("Page size (default: 25, max: 100)")] int size = 25,
+        [Description("Find people whose name matches this text (ignores page/size)")] string? name = null)
     {
         size = ClampPageSize(size, 100);
         page = Math.Max(page, 1);
+
+        if (!string.IsNullOrWhiteSpace(name))
+        {
+            var matches = await client.SearchPeopleByNameAsync(name.Trim(), withHidden).ConfigureAwait(false);
+            var found = matches.Select(PersonSummary.FromPerson).ToList();
+            return JsonSerializer.Serialize(McpResponse<object>.Success(
+                new { people = found },
+                new McpMeta { Count = found.Count, ImmichBaseUrl = client.BaseUrl }));
+        }
 
         var result = await client.GetPeopleAsync(withHidden, page, size).ConfigureAwait(false);
 
@@ -196,7 +206,7 @@ public static class PeopleTools
     }
 
     [McpServerTool(Name = "immich_people_assets")]
-    [Description("List assets containing a specific person.")]
+    [Description("List assets containing a specific person. To also filter by type, date, album or tag, use immich_search_metadata with person_names or person_ids.")]
     public static async Task<string> Assets(
         ImmichClient client,
         [Description("Person ID (UUID)")] string personId,
@@ -207,22 +217,6 @@ public static class PeopleTools
         page = Math.Max(page, 1);
 
         var result = await client.SearchPersonAssetsAsync(personId, page, size).ConfigureAwait(false);
-
-        var pagedAssets = result.Items
-            .Select(AssetSummary.FromAsset)
-            .ToList();
-
-        var response = McpResponse<object>.Success(
-            pagedAssets,
-            new McpMeta
-            {
-                Page = page,
-                PageSize = size,
-                Total = result.Total,
-                Next = result.NextPage,
-                ImmichBaseUrl = client.BaseUrl
-            }
-        );
-        return JsonSerializer.Serialize(response);
+        return SearchTools.SearchResponse(client, result, page, size);
     }
 }

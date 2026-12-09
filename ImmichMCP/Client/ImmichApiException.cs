@@ -1,4 +1,5 @@
 using System.Net;
+using ModelContextProtocol;
 
 namespace ImmichMCP.Client;
 
@@ -7,8 +8,10 @@ namespace ImmichMCP.Client;
 /// 404 not-found on a get-by-id). Carries enough context for the MCP boundary to
 /// surface a spec-compliant tool execution error (a result with isError: true) instead
 /// of silently swallowing the failure into an empty or default value.
+/// Derives from <see cref="McpException"/> so the SDK passes the message (Immich's own reason,
+/// e.g. a validation error) to the client instead of a generic "An error occurred" text.
 /// </summary>
-public sealed class ImmichApiException : Exception
+public sealed class ImmichApiException : McpException
 {
     public HttpStatusCode StatusCode { get; }
     public string Method { get; }

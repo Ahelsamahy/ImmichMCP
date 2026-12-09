@@ -98,6 +98,16 @@ public record McpMeta
     [JsonPropertyName("next")]
     public string? Next { get; init; }
 
+    /// <summary>Number of items in this page of results.</summary>
+    [JsonPropertyName("count")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Count { get; init; }
+
+    /// <summary>True when another page exists (ask for page + 1).</summary>
+    [JsonPropertyName("has_more")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? HasMore { get; init; }
+
     [JsonPropertyName("immich_base_url")]
     public string ImmichBaseUrl { get; init; } = string.Empty;
 }

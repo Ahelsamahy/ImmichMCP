@@ -114,7 +114,9 @@ docker run -e IMMICH_BASE_URL="https://photos.example.com" \
 | `IMMICH_API_KEY` | Yes | - | API key for authentication |
 | `MCP_LOG_LEVEL` | No | `Information` | Logging level |
 | `DOWNLOAD_MODE` | No | `url` | `url` returns URLs, `base64` returns the file content inline as MCP image/resource content |
-| `MAX_INLINE_DOWNLOAD_BYTES` | No | `26214400` | Max asset size returned inline with `DOWNLOAD_MODE=base64`; larger assets get a `PAYLOAD_TOO_LARGE` error that includes the download URL |
+| `MAX_INLINE_DOWNLOAD_BYTES` | No | `26214400` | Max asset size returned inline with `DOWNLOAD_MODE=base64`; larger assets get a `PAYLOAD_TOO_LARGE` error that points at `local_path` / `immich_assets_download_to_path` when configured |
+| `LOCAL_PATH_MAP` | No | (none) | Maps Immich's `originalPath` to a path the client can open, e.g. `/data/library=/Volumes/photos/library` (`;` between pairs). Adds `localPath` to search results and `immich_assets_get` |
+| `DOWNLOAD_DIRS` | No | (none) | Folders `immich_assets_download_to_path` may save originals into (`;`-separated, absolute). Empty disables the tool. In Docker, bind-mount each folder at the same path inside the container |
 | `MAX_PAGE_SIZE` | No | `100` | Maximum items per page |
 | `MCP_PORT` | No | `5000` | HTTP server port |
 | `IMMICH_TOOL_MODE` | No | `static` | `static` exposes all tools; `gateway` exposes `immich_tools_list` and `immich_tools_enable` first |
@@ -173,7 +175,8 @@ Or with Docker:
 | `immich_assets_get` | Get full asset metadata |
 | `immich_assets_exif` | Get EXIF data for an asset |
 | `immich_assets_download_original` | Get download URL for original (or inline content with `DOWNLOAD_MODE=base64`) |
-| `immich_assets_download_thumbnail` | Get thumbnail/preview URLs (or inline preview image with `DOWNLOAD_MODE=base64`) |
+| `immich_assets_download_thumbnail` | Get thumbnail/preview URLs (or the inline image with `DOWNLOAD_MODE=base64`; `size=thumbnail` for ~250 px, `preview` for ~1440 px) |
+| `immich_assets_download_to_path` | Stream an original of any size into a folder under `DOWNLOAD_DIRS` and return the saved path (videos, big files) |
 | `immich_assets_upload` | Upload asset (base64) |
 | `immich_assets_upload_from_path` | Upload from local file path |
 | `immich_assets_upload_authorize` | Mint a short-lived, upload-only URL so a client can upload local files **directly** to Immich (no API key exposed) |
@@ -188,9 +191,14 @@ Or with Docker:
 
 | Tool | Description |
 |------|-------------|
-| `immich_search_metadata` | Search by metadata filters |
-| `immich_search_smart` | ML-based semantic search (CLIP) |
+| `immich_search_metadata` | Search by metadata filters; all combine with AND (type, dates, `person_names`/`person_ids`, `album_ids`, `tag_ids`, `rating`, `description`, file name, place, camera) |
+| `immich_search_smart` | ML-based semantic search (CLIP), with the same person/album/tag/rating filters |
 | `immich_search_ocr` | OCR text search inside images |
+
+Search results are compact summaries: id, type, file name, dates, duration, width/height, file size,
+description, people names (metadata/OCR search), place, camera and `localPath` (with `LOCAL_PATH_MAP`).
+`meta.count` is the number of items in the page and `meta.has_more` says whether another page exists
+(Immich does not return a total match count).
 | `immich_search_explore` | Get explore/discovery data |
 
 ### Albums
@@ -210,7 +218,7 @@ Or with Docker:
 
 | Tool | Description |
 |------|-------------|
-| `immich_people_list` | List all recognized people |
+| `immich_people_list` | List recognized people, or find them with `name` |
 | `immich_people_get` | Get person details |
 | `immich_people_update` | Update person info |
 | `immich_people_merge` | Merge duplicate people |

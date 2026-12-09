@@ -16,8 +16,8 @@ public sealed class InlineDownloadTooLargeException : Exception
 
     public InlineDownloadTooLargeException(string path, long? contentLength, long maxInlineDownloadBytes)
         : base(contentLength is long len
-            ? $"Asset at {path} is {len} bytes, which exceeds the inline download limit of {maxInlineDownloadBytes} bytes (MAX_INLINE_DOWNLOAD_BYTES). Fetch it via the download URL instead, or raise the limit."
-            : $"Asset at {path} exceeds the inline download limit of {maxInlineDownloadBytes} bytes (MAX_INLINE_DOWNLOAD_BYTES). Fetch it via the download URL instead, or raise the limit.")
+            ? $"Asset at {path} is {len} bytes, which exceeds the inline download limit of {maxInlineDownloadBytes} bytes (MAX_INLINE_DOWNLOAD_BYTES). See error.details (hint, local_path) for other ways to get it, or raise the limit."
+            : $"Asset at {path} exceeds the inline download limit of {maxInlineDownloadBytes} bytes (MAX_INLINE_DOWNLOAD_BYTES). See error.details (hint, local_path) for other ways to get it, or raise the limit.")
     {
         ContentLength = contentLength;
         MaxInlineDownloadBytes = maxInlineDownloadBytes;

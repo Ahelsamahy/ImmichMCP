@@ -99,7 +99,9 @@ public class PeopleToolsTests
         using var json = JsonDocument.Parse(response);
         json.RootElement.GetProperty("result").GetArrayLength().Should().Be(1);
         var meta = json.RootElement.GetProperty("meta");
-        meta.GetProperty("total").GetInt32().Should().Be(42);
+        // Immich's search "total" is the page item count, so the tool reports count + has_more instead.
+        meta.GetProperty("count").GetInt32().Should().Be(1);
+        meta.GetProperty("has_more").GetBoolean().Should().BeTrue();
         meta.GetProperty("next").GetString().Should().Be("3");
     }
 }

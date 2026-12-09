@@ -23,6 +23,13 @@ public record Asset
     [JsonPropertyName("originalPath")]
     public string OriginalPath { get; init; } = string.Empty;
 
+    /// <summary>
+    /// originalPath mapped to a path the MCP client can open (LOCAL_PATH_MAP). Not sent by Immich.
+    /// </summary>
+    [JsonPropertyName("localPath")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? LocalPath { get; init; }
+
     [JsonPropertyName("originalFileName")]
     public string OriginalFileName { get; init; } = string.Empty;
 
@@ -317,7 +324,7 @@ public record AssetDownloadInfo
 }
 
 /// <summary>
-/// Lightweight asset summary for search results.
+/// Lightweight asset summary for search results. Null fields are left out to keep responses small.
 /// </summary>
 public record AssetSummary
 {
@@ -343,28 +350,62 @@ public record AssetSummary
     public bool IsArchived { get; init; }
 
     [JsonPropertyName("duration")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? Duration { get; init; }
 
     [JsonPropertyName("visibility")]
     public string Visibility { get; init; } = "timeline";
 
+    [JsonPropertyName("width")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Width { get; init; }
+
+    [JsonPropertyName("height")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Height { get; init; }
+
+    [JsonPropertyName("fileSize")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? FileSize { get; init; }
+
+    [JsonPropertyName("description")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Description { get; init; }
+
+    [JsonPropertyName("people")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? People { get; init; }
+
     [JsonPropertyName("city")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? City { get; init; }
 
     [JsonPropertyName("country")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Country { get; init; }
 
     [JsonPropertyName("make")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Make { get; init; }
 
     [JsonPropertyName("model")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Model { get; init; }
 
-    [JsonPropertyName("thumbhash")]
-    public string? Thumbhash { get; init; }
+    [JsonPropertyName("localPath")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? LocalPath { get; init; }
 
-    public static AssetSummary FromAsset(Asset asset)
+    public static AssetSummary FromAsset(Asset asset) => FromAsset(asset, []);
+
+    public static AssetSummary FromAsset(Asset asset, IReadOnlyList<KeyValuePair<string, string>> localPathMap)
     {
+        var people = asset.People?
+            .Where(p => !p.IsHidden && !string.IsNullOrWhiteSpace(p.Name))
+            .Select(p => p.Name)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+
         return new AssetSummary
         {
             Id = asset.Id,
@@ -376,11 +417,17 @@ public record AssetSummary
             IsArchived = asset.IsArchived,
             Duration = asset.Duration,
             Visibility = asset.Visibility,
+            Width = asset.Width ?? asset.ExifInfo?.ExifImageWidth,
+            Height = asset.Height ?? asset.ExifInfo?.ExifImageHeight,
+            FileSize = asset.ExifInfo?.FileSizeInByte,
+            Description = string.IsNullOrWhiteSpace(asset.ExifInfo?.Description) ? null : asset.ExifInfo!.Description,
+            People = people is { Count: > 0 } ? people : null,
             City = asset.ExifInfo?.City,
             Country = asset.ExifInfo?.Country,
             Make = asset.ExifInfo?.Make,
             Model = asset.ExifInfo?.Model,
-            Thumbhash = asset.Thumbhash
+            LocalPath = Utils.LocalPaths.MapToLocal(asset.OriginalPath, localPathMap)
         };
     }
 }
+

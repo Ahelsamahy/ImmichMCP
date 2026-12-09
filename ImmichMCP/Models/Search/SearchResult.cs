@@ -94,6 +94,18 @@ public record MetadataSearchRequest
     [JsonPropertyName("ocr")]
     public string? Ocr { get; init; }
 
+    [JsonPropertyName("description")]
+    public string? Description { get; init; }
+
+    [JsonPropertyName("albumIds")]
+    public string[]? AlbumIds { get; init; }
+
+    [JsonPropertyName("tagIds")]
+    public string[]? TagIds { get; init; }
+
+    [JsonPropertyName("rating")]
+    public int? Rating { get; init; }
+
     [JsonPropertyName("visibility")]
     public string? Visibility { get; init; }
 
@@ -144,6 +156,21 @@ public record SmartSearchRequest
 
     [JsonPropertyName("personIds")]
     public string[]? PersonIds { get; init; }
+
+    [JsonPropertyName("albumIds")]
+    public string[]? AlbumIds { get; init; }
+
+    [JsonPropertyName("tagIds")]
+    public string[]? TagIds { get; init; }
+
+    [JsonPropertyName("rating")]
+    public int? Rating { get; init; }
+
+    [JsonPropertyName("isNotInAlbum")]
+    public bool? IsNotInAlbum { get; init; }
+
+    [JsonPropertyName("withExif")]
+    public bool? WithExif { get; init; }
 
     [JsonPropertyName("visibility")]
     public string? Visibility { get; init; }

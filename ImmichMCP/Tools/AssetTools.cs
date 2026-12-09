@@ -7,6 +7,7 @@ using ImmichMCP.Models.Common;
 using ImmichMCP.Models.Assets;
 using ImmichMCP.Models.Albums;
 using ImmichMCP.Models.SharedLinks;
+using ImmichMCP.Utils;
 using static ImmichMCP.Utils.ParsingHelpers;
 
 namespace ImmichMCP.Tools;
@@ -134,7 +135,7 @@ public static class AssetTools
             updatedBefore: ParseDate(updatedBefore)
         ).ConfigureAwait(false);
 
-        var summaries = assets.Select(AssetSummary.FromAsset).ToList();
+        var summaries = assets.Select(asset => AssetSummary.FromAsset(asset, client.LocalPathMap)).ToList();
 
         var response = McpResponse<object>.Success(
             summaries,
@@ -166,7 +167,7 @@ public static class AssetTools
         }
 
         var response = McpResponse<Asset>.Success(
-            asset,
+            asset with { LocalPath = LocalPaths.MapToLocal(asset.OriginalPath, client.LocalPathMap) },
             new McpMeta { ImmichBaseUrl = client.BaseUrl }
         );
         return JsonSerializer.Serialize(response);
@@ -208,7 +209,8 @@ public static class AssetTools
     }
 
     [McpServerTool(Name = "immich_assets_download_original")]
-    [Description("Get the original asset file. Returns a download URL, or the file content inline when DOWNLOAD_MODE=base64.")]
+    [Description("Get the original asset file inline (DOWNLOAD_MODE=base64, up to MAX_INLINE_DOWNLOAD_BYTES) or as a URL. " +
+                 "For videos and other large files use immich_assets_download_to_path (any size, saved to disk) or the local_path field.")]
     public static async Task<CallToolResult> DownloadOriginal(
         ImmichClient client,
         [Description("Asset ID (UUID)")] string id,
@@ -232,7 +234,8 @@ public static class AssetTools
                     original_file_name = asset.OriginalFileName,
                     original_url = downloadInfo.OriginalUrl,
                     mime_type = asset.OriginalMimeType,
-                    file_size = asset.ExifInfo?.FileSizeInByte
+                    file_size = asset.ExifInfo?.FileSizeInByte,
+                    local_path = LocalPaths.MapToLocal(asset.OriginalPath, client.LocalPathMap)
                 },
                 new McpMeta { ImmichBaseUrl = client.BaseUrl }
             );
@@ -247,7 +250,8 @@ public static class AssetTools
         }
         catch (InlineDownloadTooLargeException ex)
         {
-            return TooLargeResult(id, ex, downloadInfo.OriginalUrl, client);
+            return TooLargeResult(id, ex, downloadInfo.OriginalUrl, client,
+                LocalPaths.MapToLocal(asset.OriginalPath, client.LocalPathMap));
         }
 
         var response = McpResponse<object>.Success(
@@ -265,11 +269,14 @@ public static class AssetTools
     }
 
     [McpServerTool(Name = "immich_assets_download_thumbnail")]
-    [Description("Get thumbnail and preview URLs for an asset. When DOWNLOAD_MODE=base64, returns the preview image content inline instead.")]
+    [Description("Get thumbnail and preview URLs for an asset. When DOWNLOAD_MODE=base64, returns the image inline instead: " +
+                 "size=thumbnail (~250 px WebP, cheap, good for scanning many assets) or size=preview (~1440 px JPEG, default). " +
+                 "For a video this is one still frame.")]
     public static async Task<CallToolResult> DownloadThumbnail(
         ImmichClient client,
         [Description("Asset ID (UUID)")] string id,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        [Description("Inline image size: 'thumbnail' (~250 px) or 'preview' (~1440 px, default)")] string? size = null)
     {
         var asset = await client.GetAssetAsync(id, cancellationToken).ConfigureAwait(false);
 
@@ -300,11 +307,12 @@ public static class AssetTools
         string mimeType;
         try
         {
-            (bytes, mimeType) = await client.DownloadAssetThumbnailAsync(id, cancellationToken).ConfigureAwait(false);
+            var imageSize = string.Equals(size?.Trim(), "thumbnail", StringComparison.OrdinalIgnoreCase) ? "thumbnail" : "preview";
+            (bytes, mimeType) = await client.DownloadAssetThumbnailAsync(id, imageSize, cancellationToken).ConfigureAwait(false);
         }
         catch (InlineDownloadTooLargeException ex)
         {
-            return TooLargeResult(id, ex, downloadInfo.PreviewUrl, client);
+            return TooLargeResult(id, ex, downloadInfo.PreviewUrl, client, null);
         }
 
         var response = McpResponse<object>.Success(
@@ -322,6 +330,98 @@ public static class AssetTools
         return BinaryResult(JsonSerializer.Serialize(response), bytes, mimeType, downloadInfo.PreviewUrl);
     }
 
+    [McpServerTool(Name = "immich_assets_download_to_path")]
+    [Description("Save an asset's original file (any size, streamed) into a folder on disk and return the saved path. " +
+                 "Use this for videos and other files too big to return inline. The folder must be inside one of the " +
+                 "server's DOWNLOAD_DIRS (listed in the error if it is not). Does not change anything in Immich.")]
+    public static async Task<string> DownloadToPath(
+        ImmichClient client,
+        [Description("Asset ID (UUID)")] string id,
+        [Description("Absolute folder to save into (created if missing); must be inside DOWNLOAD_DIRS")] string directory,
+        [Description("File name to save as (default: the asset's original file name)")] string? fileName = null,
+        [Description("Replace an existing file with the same name (default: false)")] bool overwrite = false,
+        CancellationToken cancellationToken = default)
+    {
+        var meta = new McpMeta { ImmichBaseUrl = client.BaseUrl };
+
+        if (client.DownloadDirs.Count == 0)
+        {
+            return JsonSerializer.Serialize(McpErrorResponse.Create(
+                ErrorCodes.Validation,
+                "Saving to disk is disabled: set DOWNLOAD_DIRS on the MCP server (and bind-mount those folders when it runs in Docker).",
+                meta: meta));
+        }
+
+        var targetDir = LocalPaths.ResolveAllowedDirectory(directory, client.DownloadDirs);
+        if (targetDir == null)
+        {
+            return JsonSerializer.Serialize(McpErrorResponse.Create(
+                ErrorCodes.Validation,
+                $"Folder '{directory}' is not inside an allowed download folder.",
+                details: new { allowed_dirs = client.DownloadDirs },
+                meta: meta));
+        }
+
+        var asset = await client.GetAssetAsync(id, cancellationToken).ConfigureAwait(false);
+        if (asset == null)
+        {
+            return JsonSerializer.Serialize(McpErrorResponse.Create(ErrorCodes.NotFound, $"Asset with ID {id} not found", meta: meta));
+        }
+
+        var name = LocalPaths.SafeFileName(fileName ?? asset.OriginalFileName);
+        if (name == null)
+        {
+            return JsonSerializer.Serialize(McpErrorResponse.Create(
+                ErrorCodes.Validation,
+                $"'{fileName ?? asset.OriginalFileName}' is not a usable file name.",
+                meta: meta));
+        }
+
+        var targetPath = Path.Combine(targetDir, name);
+        if (File.Exists(targetPath) && !overwrite)
+        {
+            return JsonSerializer.Serialize(McpErrorResponse.Create(
+                ErrorCodes.Validation,
+                $"{targetPath} already exists. Pass overwrite=true or another file_name.",
+                details: new { path = targetPath, existing_size = new FileInfo(targetPath).Length },
+                meta: meta));
+        }
+
+        Directory.CreateDirectory(targetDir);
+        var started = DateTime.UtcNow;
+        var (bytes, mimeType) = await client.DownloadAssetOriginalToFileAsync(id, targetPath, overwrite, cancellationToken).ConfigureAwait(false);
+
+        return JsonSerializer.Serialize(McpResponse<object>.Success(
+            new
+            {
+                id,
+                path = targetPath,
+                original_file_name = asset.OriginalFileName,
+                mime_type = mimeType,
+                file_size = bytes,
+                seconds = Math.Round((DateTime.UtcNow - started).TotalSeconds, 1)
+            },
+            meta));
+    }
+
+    private static string BigFileHint(ImmichClient client, string? localPath)
+    {
+        var hints = new List<string>();
+        if (localPath != null)
+        {
+            hints.Add($"read or copy it from local_path ({localPath})");
+        }
+
+        if (client.DownloadDirs.Count > 0)
+        {
+            hints.Add("save it with immich_assets_download_to_path");
+        }
+
+        return hints.Count > 0
+            ? "Too big to return inline: " + string.Join(", or ", hints) + "."
+            : "Too big to return inline. Ask the server owner to set DOWNLOAD_DIRS or LOCAL_PATH_MAP, or raise MAX_INLINE_DOWNLOAD_BYTES.";
+    }
+
     private static bool IsBase64Mode(ImmichClient client) =>
         string.Equals(client.DownloadMode, "base64", StringComparison.OrdinalIgnoreCase);
 
@@ -331,7 +431,7 @@ public static class AssetTools
             $"Asset with ID {id} not found",
             meta: new McpMeta { ImmichBaseUrl = client.BaseUrl })));
 
-    private static CallToolResult TooLargeResult(string id, InlineDownloadTooLargeException ex, string? downloadUrl, ImmichClient client) =>
+    private static CallToolResult TooLargeResult(string id, InlineDownloadTooLargeException ex, string? downloadUrl, ImmichClient client, string? localPath) =>
         TextResult(JsonSerializer.Serialize(McpErrorResponse.Create(
             ErrorCodes.PayloadTooLarge,
             ex.Message,
@@ -340,6 +440,9 @@ public static class AssetTools
                 id,
                 file_size = ex.ContentLength,
                 max_inline_download_bytes = ex.MaxInlineDownloadBytes,
+                local_path = localPath,
+                download_to_path_available = client.DownloadDirs.Count > 0,
+                hint = BigFileHint(client, localPath),
                 download_url = downloadUrl
             },
             meta: new McpMeta { ImmichBaseUrl = client.BaseUrl })));
