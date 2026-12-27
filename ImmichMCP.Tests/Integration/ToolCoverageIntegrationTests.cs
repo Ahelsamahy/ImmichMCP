@@ -40,6 +40,7 @@ public class ToolCoverageIntegrationTests
         "immich_assets_download_original", "immich_assets_download_thumbnail", "immich_assets_upload",
         "immich_assets_upload_from_path", "immich_assets_upload_init", "immich_assets_upload_status",
         "immich_assets_update", "immich_assets_bulk_update", "immich_assets_delete", "immich_assets_upload_authorize",
+        "immich_assets_rotate", "immich_assets_rotate_undo",
         "immich_albums_list", "immich_albums_get", "immich_albums_create", "immich_albums_update",
         "immich_albums_assets_add", "immich_albums_assets_remove", "immich_albums_delete", "immich_albums_statistics",
         "immich_people_list", "immich_people_get", "immich_people_update", "immich_people_merge", "immich_people_assets",
@@ -246,6 +247,8 @@ public class ToolCoverageIntegrationTests
                 await Ok("immich_assets_download_thumbnail", async () => FirstText(await AssetTools.DownloadThumbnail(client, asset1)));
                 await Ok("immich_assets_update", () => AssetTools.Update(client, asset1, isFavorite: true, description: "mcp tool test"));
                 await Ok("immich_assets_bulk_update", () => AssetTools.BulkUpdate(client, asset1, isFavorite: false, dryRun: false, confirm: true));
+                await Ok("immich_assets_rotate", () => AssetEditTools.Rotate(client, asset1, 90, confirm: true));
+                await Ok("immich_assets_rotate_undo", () => AssetEditTools.UndoRotation(client, asset1, confirm: true));
             }
 
             // ===================== ALBUMS (8) =====================
