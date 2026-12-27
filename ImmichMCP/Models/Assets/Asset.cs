@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using ImmichMCP.Utils;
 
@@ -431,3 +432,23 @@ public record AssetSummary
     }
 }
 
+/// <summary>
+/// The non-destructive edits of an asset, as read from and sent to Immich.
+/// </summary>
+public record AssetEdits
+{
+    [JsonPropertyName("edits")]
+    public List<AssetEdit> Edits { get; init; } = new();
+}
+
+/// <summary>
+/// One edit. Parameters differ per action and stay as raw JSON, so edits this server does not change are sent back as is.
+/// </summary>
+public record AssetEdit
+{
+    [JsonPropertyName("action")]
+    public string Action { get; init; } = string.Empty;
+
+    [JsonPropertyName("parameters")]
+    public JsonElement Parameters { get; init; }
+}

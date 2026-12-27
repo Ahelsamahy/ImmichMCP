@@ -189,6 +189,30 @@ public class ImmichClient
     }
 
     /// <summary>
+    /// Gets the non-destructive edits (crop, mirror, rotate) of an asset, in the order Immich applies them.
+    /// </summary>
+    public async Task<List<AssetEdit>> GetAssetEditsAsync(string id, CancellationToken cancellationToken = default)
+    {
+        var result = await GetAsync<AssetEdits>($"api/assets/{id}/edits", cancellationToken).ConfigureAwait(false);
+        return result?.Edits ?? new List<AssetEdit>();
+    }
+
+    /// <summary>
+    /// Replaces all edits of an asset. Immich rejects an empty list, so that removes the edits instead.
+    /// </summary>
+    public async Task SetAssetEditsAsync(string id, IReadOnlyList<AssetEdit> edits, CancellationToken cancellationToken = default)
+    {
+        var url = $"api/assets/{id}/edits";
+        if (edits.Count == 0)
+        {
+            await DeleteAsync(url, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        await PutAsync<AssetEdits>(url, new AssetEdits { Edits = edits.ToList() }, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// Gets asset statistics.
     /// </summary>
     public async Task<AssetStatistics?> GetAssetStatisticsAsync(CancellationToken cancellationToken = default)

@@ -184,6 +184,8 @@ Or with Docker:
 | `immich_assets_upload_status` | Check the status of an out-of-band upload session |
 | `immich_assets_update` | Update asset metadata |
 | `immich_assets_bulk_update` | Bulk update multiple assets |
+| `immich_assets_rotate` | Rotate photo(s) clockwise without changing the original file; preview unless `confirm=true` (key needs `asset.edit.create`, and `asset.edit.delete` when a turn cancels an earlier one) |
+| `immich_assets_rotate_undo` | Remove the rotation from photo(s), keeping other edits; preview unless `confirm=true` (key needs `asset.edit.delete`, and `asset.edit.create` when other edits remain) |
 | `immich_assets_delete` | Delete asset(s) |
 | `immich_assets_statistics` | Get asset statistics |
 
